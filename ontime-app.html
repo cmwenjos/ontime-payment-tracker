@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>On Time - Payment Tracking App</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.3s ease-out;
+        }
+        .card-hover {
+            transition: all 0.3s ease;
+        }
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-blue-50 to-indigo-100 min-h-screen">
+    <div id="app"></div>
+
+    <script>
+        // State management
+        let state = {
+            currentView: 'home',
+            userType: null,
+            loans: [],
+            payments: [],
+            savingsPlans: [],
+            savingsContributions: []
+        };
+
+        // Load data from localStorage
+        function loadData() {
+            const savedLoans = localStorage.getItem('ontime_loans');
+            const savedPayments = localStorage.getItem('ontime_payments');
+            const savedSavingsPlans = localStorage.getItem('ontime_savings_plans');
+            const savedSavingsContributions = localStorage.getItem('ontime_savings_contributions');
+            if (savedLoans) state.loans = JSON.parse(savedLoans);
+            if (savedPayments) state.payments = JSON.parse(savedPayments);
+            if (savedSavingsPlans) state.savingsPlans = JSON.parse(savedSavingsPlans);
+            if (savedSavingsContributions) state.savingsContributions = JSON.parse(savedSavingsContributions);
+        }
+
+        // Save data to localStorage
+        function saveData() {
+            localStorage.setItem('ontime_loans', JSON.stringify(state.loans));
+            localStorage.setItem('ontime_payments', JSON.stringify(state.payments));
+            localStorage.setItem('ontime_savings_plans', JSON.stringify(state.savingsPlans));
+            localStorage.setItem('ontime_savings_contributions', JSON.stringify(state.savingsContributions));
+        }
+
+        // Utility functions
+        function formatCurrency(amount) {
+            return new Intl.NumberFormat('en-US', {
+                style: 'currency',
+                currency: 'USD'
+            }).format(amount);
+        }
+
+        function formatDate(dateString) {
+            return new Date(dateString).toLocaleDateString('en-US', {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric'
+            });
+        }
+
+        function calculateBalance(loan) {
+            const totalPaid = state.payments
+                .filter(p => p.loanId === loan.id)
+                .reduce((sum, p) => sum + parseFloat(p.amount), 0);
+            return loan.totalAmount - totalPaid;
+        }
+
+        function calculateSavingsProgress(plan) {
+            const totalSaved = state.savingsContributions
+                .filter(c => c.planId === plan.id)
+                .reduce((sum, c) => sum + parseFloat(c.amount), 0);
+            return totalSaved;
+        }
+
+        function calculateMonthlyPayment(principal, annualRate, months) {
+            if (annualRate === 0) return principal / months;
+            const monthlyRate = annualRate / 100 / 12;
+            return principal * (monthlyRate * Math.pow(1 + monthlyRate, months)) / 
+                   (Math.pow(1 + monthlyRate, months) - 1);
+        }
+
+        // Home Screen
+        function renderHome() {
+            return `
+                <div class="min-h-screen flex items-center justify-center p-4">
+                    <div class="bg-white rounded-2xl shadow-2xl p-8 md:p-12 max-w-2xl w-full fade-in">
+                        <div class="text-center mb-8">
+                            <h1 class="text-5xl font-bold text-indigo-600 mb-3">On Time</h1>
+                            <p class="text-gray-600 text-lg">Track payments. Stay organized. Never miss a due date.</p>
+                        </div>
+                        
+                        <div class="grid md:grid-cols-2 gap-6 mt-12">
+                            <button onclick="setView('giver')" 
+                                class="card-hover bg-gradient-to-br from-indigo-500 to-purple-600 text-white p-8 rounded-xl shadow-lg">
+                                <div class="text-4xl mb-4">💰</div>
+                                <h2 class="text-2xl font-bold mb-2">I'm a Giver</h2>
+                                <p class="text-indigo-100">Create and manage loans</p>
+                            </button>
+                            
+                            <button onclick="setView('payer')" 
+                                class="card-hover bg-gradient-to-br from-blue-500 to-cyan-600 text-white p-8 rounded-xl shadow-lg">
+                                <div class="text-4xl mb-4">📱</div>
+                                <h2 class="text-2xl font-bold mb-2">I'm a Payer</h2>
+                                <p class="text-blue-100">Track payments and balances</p>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Giver Dashboard
+        function renderGiverDashboard() {
+            const totalLoaned = state.loans.reduce((sum, loan) => sum + loan.principal, 0);
+            const totalOutstanding = state.loans.reduce((sum, loan) => sum + calculateBalance(loan), 0);
+            
+            return `
+                <div class="container mx-auto p-4 md:p-8">
+                    <div class="bg-white rounded-2xl shadow-lg p-6 mb-6 fade-in">
+                        <div class="flex justify-between items-center mb-6">
+                            <h1 class="text-3xl font-bold text-gray-800">Giver Dashboard</h1>
+                            <button onclick="setView('home')" class="text-gray-600 hover:text-gray-800">
+                                ← Back to Home
+                            </button>
+                        </div>
+                        
+                        <div class="grid md:grid-cols-3 gap-4 mb-6">
+                            <div class="bg-indigo-50 rounded-xl p-4">
+                                <p class="text-sm text-indigo-600 font-semibold">Total Loaned</p>
+                                <p class="text-2xl font-bold text-indigo-900">${formatCurrency(totalLoaned)}</p>
+                            </div>
+                            <div class="bg-green-50 rounded-xl p-4">
+                                <p class="text-sm text-green-600 font-semibold">Outstanding</p>
+                                <p class="text-2xl font-bold text-green-900">${formatCurrency(totalOutstanding)}</p>
+                            </div>
+                            <div class="bg-purple-50 rounded-xl p-4">
+                                <p class="text-sm text-purple-600 font-semibold">Active Loans</p>
+                                <p class="text-2xl font-bold text-purple-900">${state.loans.length}</p>
+                            </div>
+                        </div>
+                        
+                        <button onclick="setView('create-loan')" 
+                            class="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 font-semibold transition">
+                            + Create New Loan
+                        </button>
+                    </div>
+                    
+                    <div class="bg-white rounded-2xl shadow-lg p-6 fade-in">
+                        <h2 class="text-xl font-bold text-gray-800 mb-4">Active Loans</h2>
+                        <div class="space-y-4">
+                            ${state.loans.length === 0 ? 
+                                '<p class="text-gray-500 text-center py-8">No loans created yet. Create your first loan above!</p>' :
+                                state.loans.map(loan => renderLoanCard(loan)).join('')
+                            }
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Loan Card
+        function renderLoanCard(loan) {
+            const balance = calculateBalance(loan);
+            const progress = ((loan.totalAmount - balance) / loan.totalAmount) * 100;
+            
+            return `
+                <div class="border border-gray-200 rounded-xl p-4 hover:shadow-md transition card-hover">
+                    <div class="flex justify-between items-start mb-3">
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-800">${loan.payerName}</h3>
+                            <p class="text-sm text-gray-600">${loan.type}</p>
+                        </div>
+                        <span class="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-xs font-semibold">
+                            ${loan.interestRate}% APR
+                        </span>
+                    </div>
+                    
+                    <div class="grid grid-cols-3 gap-4 mb-3">
+                        <div>
+                            <p class="text-xs text-gray-500">Principal</p>
+                            <p class="font-semibold text-gray-800">${formatCurrency(loan.principal)}</p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500">Total Due</p>
+                            <p class="font-semibold text-gray-800">${formatCurrency(loan.totalAmount)}</p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500">Balance</p>
+                            <p class="font-semibold ${balance > 0 ? 'text-orange-600' : 'text-green-600'}">
+                                ${formatCurrency(balance)}
+                            </p>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-2">
+                        <div class="flex justify-between text-xs text-gray-600 mb-1">
+                            <span>Payment Progress</span>
+                            <span>${progress.toFixed(1)}%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2">
+                            <div class="bg-indigo-600 h-2 rounded-full transition-all duration-500" 
+                                 style="width: ${progress}%"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="flex gap-2 mt-3">
+                        <button onclick="viewLoanDetails('${loan.id}')" 
+                            class="flex-1 bg-gray-100 text-gray-700 py-2 rounded-lg hover:bg-gray-200 text-sm font-medium transition">
+                            View Details
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Create Loan Form
+        function renderCreateLoan() {
+            return `
+                <div class="container mx-auto p-4 md:p-8 max-w-2xl">
+                    <div class="bg-white rounded-2xl shadow-lg p-6 md:p-8 fade-in">
+                        <div class="flex justify-between items-center mb-6">
+                            <h1 class="text-2xl font-bold text-gray-800">Create New Loan</h1>
+                            <button onclick="setView('giver')" class="text-gray-600 hover:text-gray-800">
+                                ← Back
+                            </button>
+                        </div>
+                        
+                        <form onsubmit="createLoan(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Payer Name</label>
+                                <input type="text" id="payerName" required
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Loan Type</label>
+                                <select id="loanType" required
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                                    <option value="">Select type...</option>
+                                    <option value="Cash Loan">Cash Loan</option>
+                                    <option value="Car Loan">Car Loan</option>
+                                    <option value="House Loan">House Loan</option>
+                                    <option value="Hire Purchase">Hire Purchase</option>
+                                </select>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Principal Amount ($)</label>
+                                <input type="number" id="principal" required min="0" step="0.01"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Interest Rate (% per year)</label>
+                                <input type="number" id="interestRate" required min="0" max="100" step="0.1"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Loan Duration (months)</label>
+                                <input type="number" id="duration" required min="1" step="1"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">First Payment Due Date</label>
+                                <input type="date" id="dueDate" required
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-transparent">
+                            </div>
+                            
+                            <button type="submit" 
+                                class="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 font-semibold transition mt-6">
+                                Create Loan
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Payer Dashboard
+        function renderPayerDashboard() {
+            const myLoans = state.loans.filter(loan => calculateBalance(loan) > 0);
+            const totalOwed = myLoans.reduce((sum, loan) => sum + calculateBalance(loan), 0);
+            const nextPayment = myLoans.length > 0 ? 
+                Math.min(...myLoans.map(l => calculateMonthlyPayment(l.principal, l.interestRate, l.duration))) : 0;
+            
+            const totalSavingsGoal = state.savingsPlans.reduce((sum, plan) => sum + plan.targetAmount, 0);
+            const totalSaved = state.savingsPlans.reduce((sum, plan) => sum + calculateSavingsProgress(plan), 0);
+            
+            return `
+                <div class="container mx-auto p-4 md:p-8">
+                    <div class="bg-white rounded-2xl shadow-lg p-6 mb-6 fade-in">
+                        <div class="flex justify-between items-center mb-6">
+                            <h1 class="text-3xl font-bold text-gray-800">Payer Dashboard</h1>
+                            <button onclick="setView('home')" class="text-gray-600 hover:text-gray-800">
+                                ← Back to Home
+                            </button>
+                        </div>
+                        
+                        <div class="grid md:grid-cols-4 gap-4 mb-6">
+                            <div class="bg-red-50 rounded-xl p-4">
+                                <p class="text-sm text-red-600 font-semibold">Total Owed</p>
+                                <p class="text-2xl font-bold text-red-900">${formatCurrency(totalOwed)}</p>
+                            </div>
+                            <div class="bg-blue-50 rounded-xl p-4">
+                                <p class="text-sm text-blue-600 font-semibold">Active Loans</p>
+                                <p class="text-2xl font-bold text-blue-900">${myLoans.length}</p>
+                            </div>
+                            <div class="bg-green-50 rounded-xl p-4">
+                                <p class="text-sm text-green-600 font-semibold">Total Saved</p>
+                                <p class="text-2xl font-bold text-green-900">${formatCurrency(totalSaved)}</p>
+                            </div>
+                            <div class="bg-purple-50 rounded-xl p-4">
+                                <p class="text-sm text-purple-600 font-semibold">Savings Goals</p>
+                                <p class="text-2xl font-bold text-purple-900">${state.savingsPlans.length}</p>
+                            </div>
+                        </div>
+                        
+                        <div class="grid md:grid-cols-2 gap-4">
+                            <button onclick="setView('calculator')" 
+                                class="bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 font-semibold transition">
+                                📊 Payment Calculator
+                            </button>
+                            <button onclick="setView('savings-plans')" 
+                                class="bg-green-600 text-white py-3 rounded-lg hover:bg-green-700 font-semibold transition">
+                                💰 My Savings Plans
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-2xl shadow-lg p-6 mb-6 fade-in">
+                        <h2 class="text-xl font-bold text-gray-800 mb-4">My Loans</h2>
+                        <div class="space-y-4">
+                            ${state.loans.length === 0 ? 
+                                '<p class="text-gray-500 text-center py-8">No loans found. Contact your giver to create a loan.</p>' :
+                                state.loans.map(loan => renderPayerLoanCard(loan)).join('')
+                            }
+                        </div>
+                    </div>
+                    
+                    <div class="bg-white rounded-2xl shadow-lg p-6 fade-in">
+                        <h2 class="text-xl font-bold text-gray-800 mb-4">Active Savings Plans</h2>
+                        <div class="grid md:grid-cols-2 gap-4">
+                            ${state.savingsPlans.length === 0 ? 
+                                '<p class="text-gray-500 text-center py-8 col-span-2">No savings plans yet. Create one to start saving!</p>' :
+                                state.savingsPlans.slice(0, 4).map(plan => renderSavingsPlanMini(plan)).join('')
+                            }
+                        </div>
+                        ${state.savingsPlans.length > 4 ? `
+                            <button onclick="setView('savings-plans')" 
+                                class="w-full mt-4 text-blue-600 hover:text-blue-700 font-semibold">
+                                View All Plans →
+                            </button>
+                        ` : ''}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Payer Loan Card
+        function renderPayerLoanCard(loan) {
+            const balance = calculateBalance(loan);
+            const monthlyPayment = calculateMonthlyPayment(loan.principal, loan.interestRate, loan.duration);
+            
+            return `
+                <div class="border border-gray-200 rounded-xl p-4 hover:shadow-md transition card-hover">
+                    <div class="flex justify-between items-start mb-3">
+                        <div>
+                            <h3 class="font-bold text-lg text-gray-800">${loan.type}</h3>
+                            <p class="text-sm text-gray-600">ID: ${loan.id.substring(0, 8)}</p>
+                        </div>
+                        <span class="px-3 py-1 ${balance > 0 ? 'bg-orange-100 text-orange-800' : 'bg-green-100 text-green-800'} rounded-full text-xs font-semibold">
+                            ${balance > 0 ? 'Active' : 'Paid Off'}
+                        </span>
+                    </div>
+                    
+                    <div class="grid grid-cols-2 gap-4 mb-3">
+                        <div>
+                            <p class="text-xs text-gray-500">Monthly Payment</p>
+                            <p class="font-semibold text-gray-800">${formatCurrency(monthlyPayment)}</p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500">Remaining Balance</p>
+                            <p class="font-semibold text-orange-600">${formatCurrency(balance)}</p>
+                        </div>
+                    </div>
+                    
+                    <button onclick="makePayment('${loan.id}')" 
+                        class="w-full bg-blue-600 text-white py-2 rounded-lg hover:bg-blue-700 text-sm font-medium transition ${balance <= 0 ? 'opacity-50 cursor-not-allowed' : ''}"
+                        ${balance <= 0 ? 'disabled' : ''}>
+                        Make Payment
+                    </button>
+                </div>
+            `;
+        }
+
+        // Savings Plan Mini Card (for dashboard preview)
+        function renderSavingsPlanMini(plan) {
+            const saved = calculateSavingsProgress(plan);
+            const remaining = plan.targetAmount - saved;
+            const progress = (saved / plan.targetAmount) * 100;
+            
+            return `
+                <div class="border border-gray-200 rounded-xl p-4 hover:shadow-md transition card-hover">
+                    <div class="flex items-start justify-between mb-2">
+                        <h4 class="font-bold text-gray-800">${plan.name}</h4>
+                        <span class="text-2xl">${plan.icon || '🎯'}</span>
+                    </div>
+                    <div class="mb-2">
+                        <div class="flex justify-between text-xs text-gray-600 mb-1">
+                            <span>${formatCurrency(saved)}</span>
+                            <span>${formatCurrency(plan.targetAmount)}</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-2">
+                            <div class="bg-green-600 h-2 rounded-full transition-all duration-500" 
+                                 style="width: ${Math.min(progress, 100)}%"></div>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-1">${progress.toFixed(0)}% complete</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Savings Plans View
+        function renderSavingsPlans() {
+            const totalSaved = state.savingsPlans.reduce((sum, plan) => sum + calculateSavingsProgress(plan), 0);
+            const totalGoal = state.savingsPlans.reduce((sum, plan) => sum + plan.targetAmount, 0);
+            const activePlans = state.savingsPlans.filter(plan => calculateSavingsProgress(plan) < plan.targetAmount);
+            
+            return `
+                <div class="container mx-auto p-4 md:p-8">
+                    <div class="bg-white rounded-2xl shadow-lg p-6 mb-6 fade-in">
+                        <div class="flex justify-between items-center mb-6">
+                            <h1 class="text-3xl font-bold text-gray-800">Savings Plans</h1>
+                            <button onclick="setView('payer')" class="text-gray-600 hover:text-gray-800">
+                                ← Back
+                            </button>
+                        </div>
+                        
+                        <div class="grid md:grid-cols-3 gap-4 mb-6">
+                            <div class="bg-green-50 rounded-xl p-4">
+                                <p class="text-sm text-green-600 font-semibold">Total Saved</p>
+                                <p class="text-2xl font-bold text-green-900">${formatCurrency(totalSaved)}</p>
+                            </div>
+                            <div class="bg-blue-50 rounded-xl p-4">
+                                <p class="text-sm text-blue-600 font-semibold">Total Goal</p>
+                                <p class="text-2xl font-bold text-blue-900">${formatCurrency(totalGoal)}</p>
+                            </div>
+                            <div class="bg-purple-50 rounded-xl p-4">
+                                <p class="text-sm text-purple-600 font-semibold">Active Plans</p>
+                                <p class="text-2xl font-bold text-purple-900">${activePlans.length}</p>
+                            </div>
+                        </div>
+                        
+                        <button onclick="setView('create-savings-plan')" 
+                            class="w-full bg-green-600 text-white py-3 rounded-lg hover:bg-green-700 font-semibold transition">
+                            + Create New Savings Plan
+                        </button>
+                    </div>
+                    
+                    <div class="bg-white rounded-2xl shadow-lg p-6 fade-in">
+                        <h2 class="text-xl font-bold text-gray-800 mb-4">All Savings Plans</h2>
+                        <div class="space-y-4">
+                            ${state.savingsPlans.length === 0 ? 
+                                '<p class="text-gray-500 text-center py-8">No savings plans yet. Create your first plan above!</p>' :
+                                state.savingsPlans.map(plan => renderSavingsPlanCard(plan)).join('')
+                            }
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Full Savings Plan Card
+        function renderSavingsPlanCard(plan) {
+            const saved = calculateSavingsProgress(plan);
+            const remaining = plan.targetAmount - saved;
+            const progress = (saved / plan.targetAmount) * 100;
+            const monthsLeft = plan.targetDate ? 
+                Math.max(0, Math.ceil((new Date(plan.targetDate) - new Date()) / (1000 * 60 * 60 * 24 * 30))) : null;
+            const suggestedMonthly = monthsLeft && monthsLeft > 0 ? remaining / monthsLeft : 0;
+            
+            return `
+                <div class="border border-gray-200 rounded-xl p-5 hover:shadow-md transition card-hover">
+                    <div class="flex justify-between items-start mb-4">
+                        <div class="flex items-center gap-3">
+                            <span class="text-4xl">${plan.icon || '🎯'}</span>
+                            <div>
+                                <h3 class="font-bold text-xl text-gray-800">${plan.name}</h3>
+                                <p class="text-sm text-gray-600">${plan.category}</p>
+                            </div>
+                        </div>
+                        <span class="px-3 py-1 ${progress >= 100 ? 'bg-green-100 text-green-800' : 'bg-blue-100 text-blue-800'} rounded-full text-xs font-semibold">
+                            ${progress >= 100 ? 'Goal Reached!' : 'In Progress'}
+                        </span>
+                    </div>
+                    
+                    ${plan.description ? `<p class="text-sm text-gray-600 mb-4">${plan.description}</p>` : ''}
+                    
+                    <div class="grid grid-cols-3 gap-4 mb-4">
+                        <div>
+                            <p class="text-xs text-gray-500">Target Amount</p>
+                            <p class="font-semibold text-gray-800">${formatCurrency(plan.targetAmount)}</p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500">Saved</p>
+                            <p class="font-semibold text-green-600">${formatCurrency(saved)}</p>
+                        </div>
+                        <div>
+                            <p class="text-xs text-gray-500">Remaining</p>
+                            <p class="font-semibold text-orange-600">${formatCurrency(remaining)}</p>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <div class="flex justify-between text-xs text-gray-600 mb-1">
+                            <span>Progress</span>
+                            <span>${progress.toFixed(1)}%</span>
+                        </div>
+                        <div class="w-full bg-gray-200 rounded-full h-3">
+                            <div class="bg-gradient-to-r from-green-500 to-green-600 h-3 rounded-full transition-all duration-500" 
+                                 style="width: ${Math.min(progress, 100)}%"></div>
+                        </div>
+                    </div>
+                    
+                    ${plan.targetDate ? `
+                        <div class="bg-blue-50 rounded-lg p-3 mb-4">
+                            <div class="flex justify-between items-center">
+                                <div>
+                                    <p class="text-xs text-blue-600 font-semibold">Target Date</p>
+                                    <p class="text-sm font-semibold text-blue-900">${formatDate(plan.targetDate)}</p>
+                                </div>
+                                ${monthsLeft !== null && monthsLeft > 0 && remaining > 0 ? `
+                                    <div class="text-right">
+                                        <p class="text-xs text-blue-600">Suggested Monthly</p>
+                                        <p class="text-sm font-semibold text-blue-900">${formatCurrency(suggestedMonthly)}</p>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </div>
+                    ` : ''}
+                    
+                    <div class="flex gap-2">
+                        <button onclick="addSavingsContribution('${plan.id}')" 
+                            class="flex-1 bg-green-600 text-white py-2 rounded-lg hover:bg-green-700 text-sm font-medium transition ${progress >= 100 ? 'opacity-50 cursor-not-allowed' : ''}"
+                            ${progress >= 100 ? 'disabled' : ''}>
+                            + Add Savings
+                        </button>
+                        <button onclick="viewSavingsHistory('${plan.id}')" 
+                            class="flex-1 bg-gray-100 text-gray-700 py-2 rounded-lg hover:bg-gray-200 text-sm font-medium transition">
+                            View History
+                        </button>
+                        <button onclick="deleteSavingsPlan('${plan.id}')" 
+                            class="px-4 bg-red-50 text-red-600 py-2 rounded-lg hover:bg-red-100 text-sm font-medium transition">
+                            🗑️
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Create Savings Plan Form
+        function renderCreateSavingsPlan() {
+            const categories = [
+                { name: 'Emergency Fund', icon: '🏥' },
+                { name: 'Vacation', icon: '✈️' },
+                { name: 'Education', icon: '🎓' },
+                { name: 'Car', icon: '🚗' },
+                { name: 'House/Property', icon: '🏠' },
+                { name: 'Wedding', icon: '💍' },
+                { name: 'Gadget/Electronics', icon: '📱' },
+                { name: 'Business', icon: '💼' },
+                { name: 'Retirement', icon: '🌴' },
+                { name: 'Gift', icon: '🎁' },
+                { name: 'Other', icon: '🎯' }
+            ];
+            
+            return `
+                <div class="container mx-auto p-4 md:p-8 max-w-2xl">
+                    <div class="bg-white rounded-2xl shadow-lg p-6 md:p-8 fade-in">
+                        <div class="flex justify-between items-center mb-6">
+                            <h1 class="text-2xl font-bold text-gray-800">Create Savings Plan</h1>
+                            <button onclick="setView('savings-plans')" class="text-gray-600 hover:text-gray-800">
+                                ← Back
+                            </button>
+                        </div>
+                        
+                        <form onsubmit="createSavingsPlan(event)" class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Plan Name</label>
+                                <input type="text" id="planName" required placeholder="e.g., New Car Fund"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Category</label>
+                                <select id="planCategory" required onchange="updatePlanIcon()"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                                    <option value="">Select category...</option>
+                                    ${categories.map(cat => `<option value="${cat.name}" data-icon="${cat.icon}">${cat.icon} ${cat.name}</option>`).join('')}
+                                </select>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Target Amount ($)</label>
+                                <input type="number" id="targetAmount" required min="0" step="0.01" placeholder="5000"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Target Date (Optional)</label>
+                                <input type="date" id="targetDate"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Description (Optional)</label>
+                                <textarea id="planDescription" rows="3" placeholder="What are you saving for?"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"></textarea>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Initial Contribution (Optional)</label>
+                                <input type="number" id="initialContribution" min="0" step="0.01" placeholder="0.00"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                            </div>
+                            
+                            <button type="submit" 
+                                class="w-full bg-green-600 text-white py-3 rounded-lg hover:bg-green-700 font-semibold transition mt-6">
+                                Create Savings Plan
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Payment Calculator
+        function renderCalculator() {
+            return `
+                <div class="container mx-auto p-4 md:p-8 max-w-2xl">
+                    <div class="bg-white rounded-2xl shadow-lg p-6 md:p-8 fade-in">
+                        <div class="flex justify-between items-center mb-6">
+                            <h1 class="text-2xl font-bold text-gray-800">Payment Calculator</h1>
+                            <button onclick="setView('payer')" class="text-gray-600 hover:text-gray-800">
+                                ← Back
+                            </button>
+                        </div>
+                        
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Loan Amount ($)</label>
+                                <input type="number" id="calcPrincipal" value="10000" min="0" step="100"
+                                    oninput="calculatePayment()"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Interest Rate (% per year)</label>
+                                <input type="number" id="calcRate" value="5" min="0" max="100" step="0.1"
+                                    oninput="calculatePayment()"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm font-semibold text-gray-700 mb-2">Duration (months)</label>
+                                <input type="number" id="calcDuration" value="12" min="1" step="1"
+                                    oninput="calculatePayment()"
+                                    class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                        </div>
+                        
+                        <div class="mt-8 p-6 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl">
+                            <h3 class="text-lg font-semibold text-gray-800 mb-4">Results</h3>
+                            <div class="space-y-3">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Monthly Payment:</span>
+                                    <span class="font-bold text-xl text-blue-600" id="monthlyResult">$0.00</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Total Interest:</span>
+                                    <span class="font-semibold text-gray-800" id="interestResult">$0.00</span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Total Amount:</span>
+                                    <span class="font-semibold text-gray-800" id="totalResult">$0.00</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Calculate payment for calculator
+        function calculatePayment() {
+            const principal = parseFloat(document.getElementById('calcPrincipal').value) || 0;
+            const rate = parseFloat(document.getElementById('calcRate').value) || 0;
+            const duration = parseInt(document.getElementById('calcDuration').value) || 1;
+            
+            const monthly = calculateMonthlyPayment(principal, rate, duration);
+            const total = monthly * duration;
+            const interest = total - principal;
+            
+            document.getElementById('monthlyResult').textContent = formatCurrency(monthly);
+            document.getElementById('interestResult').textContent = formatCurrency(interest);
+            document.getElementById('totalResult').textContent = formatCurrency(total);
+        }
+
+        // Navigation
+        function setView(view) {
+            state.currentView = view;
+            state.userType = view === 'giver' || view === 'create-loan' ? 'giver' : 
+                            view === 'payer' || view === 'calculator' ? 'payer' : null;
+            render();
+        }
+
+        // Create loan
+        function createLoan(event) {
+            event.preventDefault();
+            
+            const principal = parseFloat(document.getElementById('principal').value);
+            const interestRate = parseFloat(document.getElementById('interestRate').value);
+            const duration = parseInt(document.getElementById('duration').value);
+            
+            const monthlyPayment = calculateMonthlyPayment(principal, interestRate, duration);
+            const totalAmount = monthlyPayment * duration;
+            
+            const loan = {
+                id: Date.now().toString(),
+                payerName: document.getElementById('payerName').value,
+                type: document.getElementById('loanType').value,
+                principal: principal,
+                interestRate: interestRate,
+                duration: duration,
+                totalAmount: totalAmount,
+                monthlyPayment: monthlyPayment,
+                dueDate: document.getElementById('dueDate').value,
+                createdAt: new Date().toISOString()
+            };
+            
+            state.loans.push(loan);
+            saveData();
+            setView('giver');
+        }
+
+        // Make payment
+        function makePayment(loanId) {
+            const loan = state.loans.find(l => l.id === loanId);
+            if (!loan) return;
+            
+            const balance = calculateBalance(loan);
+            const amount = prompt(`Enter payment amount (Balance: ${formatCurrency(balance)}):`);
+            
+            if (amount && !isNaN(amount) && parseFloat(amount) > 0) {
+                const payment = {
+                    id: Date.now().toString(),
+                    loanId: loanId,
+                    amount: parseFloat(amount),
+                    date: new Date().toISOString()
+                };
+                
+                state.payments.push(payment);
+                saveData();
+                render();
+            }
+        }
+
+        // View loan details
+        function viewLoanDetails(loanId) {
+            const loan = state.loans.find(l => l.id === loanId);
+            if (!loan) return;
+            
+            const balance = calculateBalance(loan);
+            const payments = state.payments.filter(p => p.loanId === loanId);
+            
+            alert(`Loan Details:
+Payer: ${loan.payerName}
+Type: ${loan.type}
+Principal: ${formatCurrency(loan.principal)}
+Rate: ${loan.interestRate}%
+Monthly Payment: ${formatCurrency(loan.monthlyPayment)}
+Total Amount: ${formatCurrency(loan.totalAmount)}
+Balance: ${formatCurrency(balance)}
+Payments Made: ${payments.length}`);
+        }
+
+        // Update plan icon based on category
+        function updatePlanIcon() {
+            const select = document.getElementById('planCategory');
+            const selectedOption = select.options[select.selectedIndex];
+            // Icon is already shown in the option text
+        }
+
+        // Create savings plan
+        function createSavingsPlan(event) {
+            event.preventDefault();
+            
+            const select = document.getElementById('planCategory');
+            const selectedOption = select.options[select.selectedIndex];
+            const icon = selectedOption.getAttribute('data-icon');
+            
+            const plan = {
+                id: Date.now().toString(),
+                name: document.getElementById('planName').value,
+                category: document.getElementById('planCategory').value,
+                icon: icon,
+                targetAmount: parseFloat(document.getElementById('targetAmount').value),
+                targetDate: document.getElementById('targetDate').value || null,
+                description: document.getElementById('planDescription').value || null,
+                createdAt: new Date().toISOString()
+            };
+            
+            state.savingsPlans.push(plan);
+            
+            // Add initial contribution if provided
+            const initialContribution = parseFloat(document.getElementById('initialContribution').value);
+            if (initialContribution && initialContribution > 0) {
+                const contribution = {
+                    id: Date.now().toString() + '_initial',
+                    planId: plan.id,
+                    amount: initialContribution,
+                    note: 'Initial contribution',
+                    date: new Date().toISOString()
+                };
+                state.savingsContributions.push(contribution);
+            }
+            
+            saveData();
+            setView('savings-plans');
+        }
+
+        // Add savings contribution
+        function addSavingsContribution(planId) {
+            const plan = state.savingsPlans.find(p => p.id === planId);
+            if (!plan) return;
+            
+            const saved = calculateSavingsProgress(plan);
+            const remaining = plan.targetAmount - saved;
+            
+            const amount = prompt(`Add to "${plan.name}"
+Current: ${formatCurrency(saved)}
+Remaining: ${formatCurrency(remaining)}
+
+Enter amount to add:`);
+            
+            if (amount && !isNaN(amount) && parseFloat(amount) > 0) {
+                const note = prompt('Add a note (optional):') || '';
+                
+                const contribution = {
+                    id: Date.now().toString(),
+                    planId: planId,
+                    amount: parseFloat(amount),
+                    note: note,
+                    date: new Date().toISOString()
+                };
+                
+                state.savingsContributions.push(contribution);
+                saveData();
+                render();
+                
+                // Check if goal reached
+                const newSaved = calculateSavingsProgress(plan);
+                if (newSaved >= plan.targetAmount) {
+                    setTimeout(() => {
+                        alert(`🎉 Congratulations! You've reached your savings goal for "${plan.name}"!`);
+                    }, 300);
+                }
+            }
+        }
+
+        // View savings history
+        function viewSavingsHistory(planId) {
+            const plan = state.savingsPlans.find(p => p.id === planId);
+            if (!plan) return;
+            
+            const contributions = state.savingsContributions
+                .filter(c => c.planId === planId)
+                .sort((a, b) => new Date(b.date) - new Date(a.date));
+            
+            if (contributions.length === 0) {
+                alert('No contributions yet for this plan.');
+                return;
+            }
+            
+            const historyText = contributions.map((c, i) => 
+                `${i + 1}. ${formatDate(c.date)} - ${formatCurrency(c.amount)}${c.note ? ` (${c.note})` : ''}`
+            ).join('\n');
+            
+            alert(`Savings History for "${plan.name}":
+Total Contributions: ${contributions.length}
+Total Saved: ${formatCurrency(calculateSavingsProgress(plan))}
+
+${historyText}`);
+        }
+
+        // Delete savings plan
+        function deleteSavingsPlan(planId) {
+            const plan = state.savingsPlans.find(p => p.id === planId);
+            if (!plan) return;
+            
+            const saved = calculateSavingsProgress(plan);
+            const confirmMsg = saved > 0 ? 
+                `Delete "${plan.name}"? You have ${formatCurrency(saved)} saved in this plan. This action cannot be undone.` :
+                `Delete "${plan.name}"? This action cannot be undone.`;
+            
+            if (confirm(confirmMsg)) {
+                state.savingsPlans = state.savingsPlans.filter(p => p.id !== planId);
+                state.savingsContributions = state.savingsContributions.filter(c => c.planId !== planId);
+                saveData();
+                render();
+            }
+        }
+
+        // Main render function
+        function render() {
+            const app = document.getElementById('app');
+            
+            let content = '';
+            switch(state.currentView) {
+                case 'home':
+                    content = renderHome();
+                    break;
+                case 'giver':
+                    content = renderGiverDashboard();
+                    break;
+                case 'create-loan':
+                    content = renderCreateLoan();
+                    break;
+                case 'payer':
+                    content = renderPayerDashboard();
+                    break;
+                case 'calculator':
+                    content = renderCalculator();
+                    setTimeout(calculatePayment, 100);
+                    break;
+                case 'savings-plans':
+                    content = renderSavingsPlans();
+                    break;
+                case 'create-savings-plan':
+                    content = renderCreateSavingsPlan();
+                    break;
+                default:
+                    content = renderHome();
+            }
+            
+            app.innerHTML = content;
+        }
+
+        // Initialize app
+        loadData();
+        render();
+    </script>
+</body>
+</html>
